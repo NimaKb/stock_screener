@@ -3,6 +3,7 @@ import yfinance as yf
 import pandas as pd
 from datetime import datetime
 from ta.momentum import RSIIndicator
+import time
 
 TICKER_MAP = {
     "CRM.TO": "CRM",   "PLTR.TO": "PLTR", "PANW.TO": "PANW",
@@ -39,6 +40,7 @@ def get_quality_grade(rev_growth, gross_margin, debt_to_equity):
 
 def get_strategic_score(can_ticker, us_ticker, budget_per_pick, profit_target_pct):
     try:
+        time.sleep(0.3)  # avoid Yahoo Finance rate-limiting on cloud
         us_stock = yf.Ticker(us_ticker)
         can_stock = yf.Ticker(can_ticker)
         us_hist = us_stock.history(period="2y")
@@ -97,8 +99,8 @@ def get_strategic_score(can_ticker, us_ticker, budget_per_pick, profit_target_pc
             "Total Cost": f"${total_cost}",
             f"Profit if +{profit_target_pct}%": f"${profit_if_hit}",
         }
-    except:
-        return None
+    except Exception as e:
+        return {"_error": f"{can_ticker}: {e}"}
 
 
 # ── Page config ──────────────────────────────────────────────────────────────
@@ -123,17 +125,25 @@ with st.sidebar:
 if run:
     with st.spinner("Fetching live data for all tickers..."):
         results = []
+        errors = []
         progress = st.progress(0)
         items = list(TICKER_MAP.items())
         for i, (ct, ut) in enumerate(items):
             r = get_strategic_score(ct, ut, budget_per_pick, profit_target_pct)
-            if r:
+            if r and "_error" not in r:
                 results.append(r)
+            elif r and "_error" in r:
+                errors.append(r["_error"])
             progress.progress((i + 1) / len(items))
         progress.empty()
 
+    if errors:
+        with st.expander(f"⚠️ {len(errors)} ticker(s) failed to load", expanded=not results):
+            for err in errors:
+                st.text(err)
+
     if not results:
-        st.error("No data returned. Check your internet connection.")
+        st.error("No data returned. Yahoo Finance may be blocking requests from this server. See the errors above for details.")
     else:
         df = pd.DataFrame(results)
 
